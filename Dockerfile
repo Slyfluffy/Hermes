@@ -17,7 +17,8 @@ RUN apt-get update \
   && apt-get update \
   && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends gh \
-  && /opt/hermes/tools/uv-0.13.5-linux-arm64/uv pip install --python /opt/hermes/.venv/bin/python --no-cache-dir hermes-vault-secret-source \
+  && uv_bin=(/opt/hermes/tools/uv-*/uv) \
+  && "${uv_bin[0]}" pip install --python /opt/hermes/.venv/bin/python --no-cache-dir hermes-vault-secret-source \
   && hermes plugins enable hermes-hashicorp-vault \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
