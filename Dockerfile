@@ -13,14 +13,11 @@ RUN apt-get update \
   | gpg --dearmor | tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null \
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://apt.github.com/ /" \
   | tee /etc/apt/sources.list.d/github-cli.list \
-  # --- Vault CLI Setup ---
-  && curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor | tee /usr/share/keyrings/hashicorp-archive-keyring.gpg > /dev/null \
-  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(grep -oP '(?<=VERSION_CODENAME=).*' /etc/os-release) main" | tee /etc/apt/sources.list.d/hashicorp.list \
   # --- Final Installation ---
   && apt-get update \
   && apt-get upgrade -y \
-  && apt-get install -y --no-install-recommends \
-    gh \
-    vault \
+  && apt-get install -y --no-install-recommends gh \
+  && /opt/hermes/tools/uv-0.13.5-linux-arm64/uv pip install --python /opt/hermes/.venv/bin/python --no-cache-dir hermes-vault-secret-source \
+  && hermes plugins enable hermes-hashicorp-vault \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
