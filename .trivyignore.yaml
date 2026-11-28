@@ -1,0 +1,5 @@
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - "docker/hermes/Dockerfile"
+    statement: "Runs as root, but changes permission to non-root user"
