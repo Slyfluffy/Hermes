@@ -2,21 +2,83 @@ FROM nousresearch/hermes-agent:v0.23.4@sha256:ef0650d523ee1b5ab32c779acabc446d99
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Combine all configuration into a single RUN layer to minimize image size
-RUN apt-get update \
+# install the non-apt repo tools and additional tools we need to setup apt repos
+RUN ARCH="$(dpkg --print-architecture)" \
+  && TMP="$(mktemp -d)" \
+  && cd "$TMP" \
+  # --- hadolint install ---
+  && curl -fsSL https://github.com/hadolint/hadolint/releases/download/v2.15.1/checksums.sha256 -o checksums.sha256 \
+  && case "${ARCH}" in \
+    amd64) HADOLINT_BIN="hadolint-linux-x86_64" ;; \
+    arm64) HADOLINT_BIN="hadolint-linux-arm64" ;; \
+    *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
+  esac \
+  && grep -E "^[a-f0-9]{64} +\\*${HADOLINT_BIN}$" checksums.sha256 > hadolint.sha256 \
+  && curl -fsSL "https://github.com/hadolint/hadolint/releases/download/v2.15.1/${HADOLINT_BIN}" -o "${HADOLINT_BIN}" \
+  && sha256sum -c hadolint.sha256 \
+  && install -m 0755 "${HADOLINT_BIN}" /usr/local/bin/hadolint \
+  # --- dockerfmt install ---
+  && case "${ARCH}" in \
+    amd64) DF_TGZ="dockerfmt-v1.0.0-linux-amd64.tar.gz"; DF_SHA256="da0cd8bbb3f1b6cdbe0bc16d4e762ffb2351a69eb259d84a7ddc35bcf156e1f7" ;; \
+    arm64) DF_TGZ="dockerfmt-v1.0.0-linux-arm64.tar.gz"; DF_SHA256="fb361d10597b998766c72db47c4a70350832860571bb772a8b8cfc780377b7c9" ;; \
+    *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
+  esac \
+  && curl -fsSL "https://github.com/reteps/dockerfmt/releases/download/v1.0.0/${DF_TGZ}" -o "${DF_TGZ}" \
+  && echo "${DF_SHA256}  ${DF_TGZ}" > dockerfmt.sha256 \
+  && sha256sum -c dockerfmt.sha256 \
+  && tar xzf "${DF_TGZ}" \
+  && install -m 0755 dockerfmt /usr/local/bin/dockerfmt \
+  # --- kubeconform install ---
+  && curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v0.8.0/CHECKSUMS" -o CHECKSUMS \
+  && case "${ARCH}" in \
+    amd64) KC_TGZ="kubeconform-linux-amd64.tar.gz" ;; \
+    arm64) KC_TGZ="kubeconform-linux-arm64.tar.gz" ;; \
+    *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
+  esac \
+  && grep -E "^[a-f0-9]{64} +${KC_TGZ}$" CHECKSUMS > kubeconform.sha256 \
+  && curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v0.8.0/${KC_TGZ}" -o "${KC_TGZ}" \
+  && sha256sum -c kubeconform.sha256 \
+  && tar xzf "${KC_TGZ}" \
+  && install -m 0755 kubeconform /usr/local/bin/kubeconform \
+  && cd / \
+  && rm -rf "$TMP" \
+  && apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     gnupg \
+  && apt-get clean all
+
+# Add the Helm APT repository to the sources list
+COPY ./helm-stable-debian.sources /etc/apt/sources.list.d/
+
+# Add the GitHub CLI and Helm APT repositories, then install the tools we need
+RUN \
   # --- GitHub CLI Setup ---
-  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   | gpg --dearmor | tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null \
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://apt.github.com/ /" \
   | tee /etc/apt/sources.list.d/github-cli.list \
+  # --- Helm Setup ---
+  && HELM_BUILDKITE_APT_KEY_ID="DDF78C3E6EBB2D2CC223C95C62BA89D07698DBC6" \
+  && curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey > "${TMPDIR:-/tmp}/helm.asc" \
+  # Ensure that the key ID matches to prevent a repository compromise from establishing an attacker controlled key
+  && if [ "$(gpg --import --import-options=show-only --with-colons "${TMPDIR:-/tmp}/helm.asc" \
+    | awk -F: '$1 == "fpr" {print $10}' | head -n 1)" != "${HELM_BUILDKITE_APT_KEY_ID}" ]; then \
+    echo "ERROR: Unexpected Helm APT key ID: potential key compromise"; \
+    exit 1; \
+  fi \
+  && install -m 0644 -Dt /etc/apt/keyrings/ "${TMPDIR:-/tmp}/helm.asc" \
   # --- Final Installation ---
   && apt-get update \
   && apt-get upgrade -y \
-  && apt-get install -y --no-install-recommends gh \
+  && apt-get install -y --no-install-recommends \
+    gh \
+    helm \
+    shellcheck \
+    shfmt \
+    yamllint \
+  && apt-get clean all \
   && uv_bin=(/opt/hermes/tools/uv-*/uv) \
   && "${uv_bin[0]}" pip install --python /opt/hermes/.venv/bin/python --no-cache-dir hermes-vault-secret-source \
   && hermes plugins enable hermes-hashicorp-vault \
