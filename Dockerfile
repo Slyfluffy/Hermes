@@ -96,6 +96,5 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     shfmt \
     yamllint \
   && apt-get clean all \
-  && hermes plugins install kubernetes \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
