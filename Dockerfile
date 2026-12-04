@@ -96,8 +96,6 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     shfmt \
     yamllint \
   && apt-get clean all \
-  && uv_bin=(/opt/hermes/tools/uv-*/uv) \
-  && "${uv_bin[0]}" pip install --python /opt/hermes/.venv/bin/python --no-cache-dir hermes-vault-secret-source \
-  && hermes plugins enable hermes-hashicorp-vault \
+  && hermes plugins install kubernetes \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
