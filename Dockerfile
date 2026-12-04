@@ -52,10 +52,10 @@ RUN ARCH="$(dpkg --print-architecture)" \
 # Add the Helm APT repository to the sources list
 COPY ./helm-stable-debian.sources /etc/apt/sources.list.d/
 
-# Add the GitHub CLI and Helm APT repositories, then install the tools we need
-RUN \
+# Add the GitHub CLI, Helm, Docker, and Kubernetes APT repositories, then install the tools we need
+RUN install -d -m 0755 /etc/apt/keyrings \
   # --- GitHub CLI Setup ---
-  curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   | gpg --dearmor | tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null \
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://apt.github.com/ /" \
   | tee /etc/apt/sources.list.d/github-cli.list \
@@ -69,12 +69,29 @@ RUN \
     exit 1; \
   fi \
   && install -m 0644 -Dt /etc/apt/keyrings/ "${TMPDIR:-/tmp}/helm.asc" \
+  # --- Docker Compose Setup ---
+  && . /etc/os-release \
+  && DOCKER_DISTRO="${ID}" \
+  && DOCKER_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME}}" \
+  && curl -fsSL "https://download.docker.com/linux/${DOCKER_DISTRO}/gpg" \
+  | gpg --dearmor -o /etc/apt/keyrings/docker.gpg \
+  && chmod 0644 /etc/apt/keyrings/docker.gpg \
+  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${DOCKER_DISTRO} ${DOCKER_CODENAME} stable" \
+  | tee /etc/apt/sources.list.d/docker.list > /dev/null \
+  # --- Kubernetes (kubectl) Setup ---
+  && curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key \
+  | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg \
+  && chmod 0644 /etc/apt/keyrings/kubernetes-apt-keyring.gpg \
+  && echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.37/deb/ /" \
+  | tee /etc/apt/sources.list.d/kubernetes.list > /dev/null \
   # --- Final Installation ---
   && apt-get update \
   && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends \
+    docker-compose-plugin \
     gh \
     helm \
+    kubectl \
     shellcheck \
     shfmt \
     yamllint \
