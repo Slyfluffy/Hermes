@@ -96,5 +96,6 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     shfmt \
     yamllint \
   && apt-get clean all \
+  && hermes plugins install NousResearch/hermes-nvidia/openshell --yes --enable \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
