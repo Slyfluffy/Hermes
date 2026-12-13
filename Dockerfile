@@ -2,8 +2,15 @@ FROM nousresearch/hermes-agent:v1.0.0@sha256:0e964bd756f03328d591d12e5457259fdc4
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# install the non-apt repo tools and additional tools we need to setup apt repos
-RUN ARCH="$(dpkg --print-architecture)" \
+# Install the base apt prerequisites, then non-apt repo tools
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gnupg \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/* \
+  && ARCH="$(dpkg --print-architecture)" \
   && TMP="$(mktemp -d)" \
   && cd "$TMP" \
   # --- hadolint install ---
@@ -40,14 +47,20 @@ RUN ARCH="$(dpkg --print-architecture)" \
   && sha256sum -c kubeconform.sha256 \
   && tar xzf "${KC_TGZ}" \
   && install -m 0755 kubeconform /usr/local/bin/kubeconform \
+  # --- openshell install ---
+  && curl -fsSL "https://github.com/NVIDIA/OpenShell/releases/download/v0.1.12/openshell-checksums-sha256.txt" -o openshell-checksums-sha256.txt \
+  && case "${ARCH}" in \
+    amd64) OS_TGZ="openshell-x86_64-unknown-linux-musl.tar.gz" ;; \
+    arm64) OS_TGZ="openshell-aarch64-unknown-linux-musl.tar.gz" ;; \
+    *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
+  esac \
+  && grep -E "^[a-f0-9]{64} +${OS_TGZ}$" openshell-checksums-sha256.txt > openshell.sha256 \
+  && curl -fsSL "https://github.com/NVIDIA/OpenShell/releases/download/v0.1.12/${OS_TGZ}" -o "${OS_TGZ}" \
+  && sha256sum -c openshell.sha256 \
+  && tar xzf "${OS_TGZ}" \
+  && install -m 0755 openshell /usr/local/bin/openshell \
   && cd / \
-  && rm -rf "$TMP" \
-  && apt-get update \
-  && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    gnupg \
-  && apt-get clean all
+  && rm -rf "$TMP"
 
 # Add the Helm APT repository to the sources list
 COPY ./helm-stable-debian.sources /etc/apt/sources.list.d/
@@ -56,18 +69,23 @@ COPY ./helm-stable-debian.sources /etc/apt/sources.list.d/
 RUN install -d -m 0755 /etc/apt/keyrings \
   # --- GitHub CLI Setup ---
   && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-  | gpg --dearmor | tee /usr/share/keyrings/githubcli-archive-keyring.gpg > /dev/null \
-  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://apt.github.com/ /" \
-  | tee /etc/apt/sources.list.d/github-cli.list \
+    -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  && chmod 0644 /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+  | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
   # --- Helm Setup ---
   && HELM_BUILDKITE_APT_KEY_ID="DDF78C3E6EBB2D2CC223C95C62BA89D07698DBC6" \
   && curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey > "${TMPDIR:-/tmp}/helm.asc" \
   # Ensure that the key ID matches to prevent a repository compromise from establishing an attacker controlled key
+  && GNUPGHOME="$(mktemp -d)" \
+  && export GNUPGHOME \
   && if [ "$(gpg --import --import-options=show-only --with-colons "${TMPDIR:-/tmp}/helm.asc" \
     | awk -F: '$1 == "fpr" {print $10}' | head -n 1)" != "${HELM_BUILDKITE_APT_KEY_ID}" ]; then \
     echo "ERROR: Unexpected Helm APT key ID: potential key compromise"; \
     exit 1; \
   fi \
+  && rm -rf "${GNUPGHOME}" \
+  && unset GNUPGHOME \
   && install -m 0644 -Dt /etc/apt/keyrings/ "${TMPDIR:-/tmp}/helm.asc" \
   # --- Docker Compose Setup ---
   && . /etc/os-release \
@@ -95,7 +113,6 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     shellcheck \
     shfmt \
     yamllint \
-  && apt-get clean all \
-  && hermes plugins install NousResearch/hermes-nvidia/openshell --yes --enable \
+  && apt-get clean \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
