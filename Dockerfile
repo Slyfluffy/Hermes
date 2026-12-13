@@ -113,6 +113,8 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     shellcheck \
     shfmt \
     yamllint \
+  && uv_bin=(/opt/hermes/tools/uv-*/uv) \
+  && "${uv_bin[0]}" pip install --python /opt/hermes/.venv/bin/python --no-cache-dir openshell==0.1.12 \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /tmp/*
